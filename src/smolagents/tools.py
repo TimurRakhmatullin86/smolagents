@@ -1413,6 +1413,16 @@ def get_tools_definition_code(tools: dict[str, Tool]) -> str:
     return tool_definition_code
 
 
+def _validate_enum_value(value: Any, schema: dict, name: str) -> None:
+    """Raise a ValueError if `value` is not one of the choices declared in the input schema's `enum`."""
+    choices = schema.get("enum")
+    if choices is None or (value is None and schema.get("nullable", False)):
+        return
+    # bool is a subclass of int in Python: don't let True/False match 1/0 (or the reverse)
+    if not any(isinstance(value, bool) == isinstance(choice, bool) and value == choice for choice in choices):
+        raise ValueError(f"{name} has value {value!r} but should be one of {choices}")
+
+
 def validate_tool_arguments(tool: Tool, arguments: Any) -> None:
     """Validate tool arguments against tool's input schema.
 
@@ -1428,7 +1438,7 @@ def validate_tool_arguments(tool: Tool, arguments: Any) -> None:
 
     Raises:
         ValueError: If an argument is not in the tool's input schema, if a required
-            argument is missing, or if the argument value doesn't match the expected type.
+            argument is missing, or if the argument value is not one of the allowed `enum` values.
         TypeError: If an argument has an incorrect type that cannot be converted
             (e.g., string instead of number, excluding integer to number conversion).
 
@@ -1452,9 +1462,12 @@ def validate_tool_arguments(tool: Tool, arguments: Any) -> None:
                 and expected_type != "any"
                 and not (actual_type == "null" and expected_type_is_nullable)
             ):
-                if actual_type == "integer" and expected_type == "number":
-                    continue
-                raise TypeError(f"Argument {key} has type '{actual_type}' but should be '{tool.inputs[key]['type']}'")
+                if not (actual_type == "integer" and expected_type == "number"):
+                    raise TypeError(
+                        f"Argument {key} has type '{actual_type}' but should be '{tool.inputs[key]['type']}'"
+                    )
+
+            _validate_enum_value(value, tool.inputs[key], f"Argument {key}")
 
         for key, schema in tool.inputs.items():
             key_is_nullable = schema.get("nullable", False)
@@ -1465,6 +1478,7 @@ def validate_tool_arguments(tool: Tool, arguments: Any) -> None:
         expected_type = list(tool.inputs.values())[0]["type"]
         if _get_json_schema_type(type(arguments))["type"] != expected_type and not expected_type == "any":
             raise TypeError(f"Argument has type '{type(arguments).__name__}' but should be '{expected_type}'")
+        _validate_enum_value(arguments, list(tool.inputs.values())[0], "Argument")
 
 
 __all__ = [

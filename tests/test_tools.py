@@ -1205,6 +1205,42 @@ def test_validate_tool_arguments_nullable(scenario, type_hint, default, input_va
         validate_tool_arguments(test_tool, input_dict)
 
 
+@pytest.mark.parametrize(
+    "type_hint, input_value, expects_error",
+    [
+        (Literal["celsius", "fahrenheit"], "celsius", False),
+        (Literal["celsius", "fahrenheit"], "kelvin", True),
+        (Literal[1, 2, 3], 2, False),
+        (Literal[1, 2, 3], 4, True),
+        # bool must not match the integer choices 1/0
+        (Literal[1, 2, 3], True, True),
+        (Literal[1, 2, 3] | None, None, False),
+        (Literal[1, 2, 3] | None, 9, True),
+    ],
+)
+def test_validate_tool_arguments_literal_enum(type_hint, input_value, expects_error):
+    """Values outside the choices of a Literal argument are rejected."""
+
+    @tool
+    def test_tool(param: type_hint) -> str:
+        """Test tool.
+
+        Args:
+            param: Input param.
+        """
+        return str(param)
+
+    assert "enum" in test_tool.inputs["param"]
+
+    # Both the dictionary form and the single-argument form are validated
+    for arguments in ({"param": input_value},) if input_value is None else ({"param": input_value}, input_value):
+        if expects_error:
+            with pytest.raises((ValueError, TypeError)):
+                validate_tool_arguments(test_tool, arguments)
+        else:
+            validate_tool_arguments(test_tool, arguments)
+
+
 class TestToolFromSpaceClient:
     SPACE_API = {
         "named_endpoints": {
